@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ReflexCore — Reaction Timer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0F172A;
+    --surface:   #1E293B;
+    --surface2:  #263148;
+    --text:      #F1F5F9;
+    --text-muted:#94A3B8;
+    --ready:     #10B981;
+    --wait:      #F59E0B;
+    --result:    #3B82F6;
+    --error:     #EF4444;
+    --border:    rgba(148,163,184,0.12);
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    overflow-x: hidden;
+  }
+
+  /* ─── Layout ─── */
+  .app {
+    min-height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: 1fr;
+  }
+
+  /* ─── Header ─── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.25rem 2rem;
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(15,23,42,0.85);
+  }
+  .logo {
+    font-family: 'Poppins', sans-serif;
+    font-weight: 800;
+    font-size: 1.35rem;
+    letter-spacing: -0.02em;
+  }
+  .logo span { color: var(--ready); }
+  .header-badge {
+    font-size: 0.7rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  /* ─── Main ─── */
+  main {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 0;
+    height: calc(100vh - 62px - 52px);
+    min-height: 500px;
+  }
+
+  /* ─── Canvas zone ─── */
+  .canvas-zone {
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+    user-select: none;
+    background: var(--bg);
+  }
+  #three-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* ─── Overlay HUD ─── */
+  .hud {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    gap: 0.75rem;
+    transition: opacity 0.35s ease;
+  }
+  .hud-state {
+    font-family: 'Poppins', sans-serif;
+    font-size: clamp(2rem, 6vw, 4.5rem);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    text-align: center;
+    transition: color 0.25s, transform 0.25s;
+    text-shadow: 0 0 40px currentColor;
+  }
+  .hud-sub {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .hud-time {
+    font-family: 'Poppins', sans-serif;
+    font-size: clamp(3rem, 10vw, 7rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    color: var(--result);
+    text-shadow: 0 0 60px rgba(59,130,246,0.5);
+    line-height: 1;
+    opacity: 0;
+    transform: scale(0.8);
+    transition: opacity 0.3s, transform 0.3s;
+  }
+  .hud-time.visible {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .hud-label {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    opacity: 0;
+    transition: opacity 0.3s 0.15s;
+  }
+  .hud-label.visible { opacity: 1; }
+
+  /* Click to begin / instruction overlay */
+  .hud-action {
+    margin-top: 0.5rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    animation: pulse-text 2s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes pulse-text {
+    0%, 100% { opacity: 0.5; }
+    50% { opacity: 1; }
+  }
+
+  /* State colors */
+  .state-idle    { color: var(--text-muted); }
+  .state-waiting { color: var(--wait); }
+  .state-go      { color: var(--ready); }
+  .state-result  { color: var(--result); }
+  .state-false   { color: var(--error); }
+
+  /* ─── Sidebar ─── */
+  .sidebar {
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 1.5rem;
+    gap: 1.5rem;
+  }
+
+  .section-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 0.75rem;
+  }
+
+  /* Stats grid */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+  .stat-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.85rem;
+  }
+  .stat-card.wide { grid-column: span 2; }
+  .stat-val {
+    font-family: 'Poppins', sans-serif;
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    color: var(--text);
+    transition: color 0.3s;
+  }
+  .stat-lbl {
+    font-size: 0.65rem;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-top: 0.2rem;
+  }
+  .stat-card.highlight .stat-val { color: var(--ready); }
+  .stat-card.highlight-b .stat-val { color: var(--result); }
+
+  /* History list */
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .history-list::-webkit-scrollbar { width: 3px; }
+  .history-list::-webkit-scrollbar-track { background: transparent; }
+  .history-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+
+  .history-item {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    background: var(--surface2);
+    font-size: 0.82rem;
+    animation: slideIn 0.25s ease;
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(-10px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+  .history-num { color: var(--text-muted); min-width: 1.4rem; font-size: 0.7rem; }
+  .history-val { font-weight: 500; color: var(--text); flex: 1; }
+  .history-badge {
+    font-size: 0.6rem;
+    padding: 0.15rem 0.45rem;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-weight: 500;
+  }
+  .badge-good  { background: rgba(16,185,129,0.15); color: var(--ready); }
+  .badge-ok    { background: rgba(59,130,246,0.15);  color: var(--result); }
+  .badge-slow  { background: rgba(245,158,11,0.15);  color: var(--wait); }
+
+  /* Controls */
+  .controls { display: flex; flex-direction: column; gap: 0.6rem; }
+
+  .btn {
+    width: 100%;
+    padding: 0.75rem 1.25rem;
+    border-radius: 10px;
+    border: none;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.82rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    font-weight: 500;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary {
+    background: var(--ready);
+    color: #022c1e;
+  }
+  .btn-primary:hover { filter: brightness(1.1); }
+  .btn-secondary {
+    background: var(--surface2);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+  }
+  .btn-secondary:hover { color: var(--text); border-color: rgba(148,163,184,0.3); }
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Instructions */
+  .instructions {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem;
+    font-size: 0.75rem;
+    line-height: 1.7;
+    color: var(--text-muted);
+  }
+  .instructions b { color: var(--text); font-weight: 500; }
+
+  /* ─── Footer ─── */
+  footer {
+    padding: 0.75rem 2rem;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    letter-spacing: 0.04em;
+    background: rgba(15,23,42,0.9);
+  }
+
+  /* ─── Mobile ─── */
+  @media (max-width: 720px) {
+    main {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr auto;
+      height: auto;
+    }
+    .canvas-zone { height: 55vw; min-height: 260px; }
+    .sidebar { padding: 1rem; gap: 1rem; }
+    .history-list { max-height: 140px; }
+    header { padding: 1rem; }
+    .logo { font-size: 1.1rem; }
+  }
+
+  /* ─── Flash animation ─── */
+  @keyframes flash-border {
+    0%, 100% { box-shadow: none; }
+    50% { box-shadow: 0 0 0 3px var(--ready) inset; }
+  }
+  .canvas-zone.flash-go { animation: flash-border 0.3s ease; }
+
+  /* Scanning line effect on idle */
+  .canvas-zone::after {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(16,185,129,0.3), transparent);
+    animation: scan 4s linear infinite;
+    pointer-events: none;
+    opacity: 0.6;
+  }
+  @keyframes scan {
+    from { top: 0%; }
+    to   { top: 100%; }
+  }
+
+  /* Crosshair overlay */
+  .crosshair {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%,-50%);
+    width: 60px; height: 60px;
+    pointer-events: none;
+    opacity: 0.12;
+    transition: opacity 0.3s;
+  }
+  .crosshair line { stroke: var(--text); stroke-width: 0.5; }
+  .crosshair circle { fill: none; stroke: var(--text); stroke-width: 0.5; }
+  .canvas-zone:hover .crosshair { opacity: 0.22; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <header>
+    <div class="logo">Reflex<span>Core</span></div>
+    <span class="header-badge">Reaction Timer v1.0</span>
+  </header>
+
+  <!-- Main -->
+  <main>
+
+    <!-- Canvas + HUD -->
+    <div class="canvas-zone" id="canvas-zone" tabindex="0" role="button"
+         aria-label="Reaction zone — click or press space to react">
+      <canvas id="three-canvas"></canvas>
+
+      <!-- Crosshair decoration -->
+      <svg class="crosshair" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg">
+        <line x1="30" y1="0" x2="30" y2="60"/>
+        <line x1="0" y1="30" x2="60" y2="30"/>
+        <circle cx="30" cy="30" r="16"/>
+        <circle cx="30" cy="30" r="6"/>
+      </svg>
+
+      <!-- HUD -->
+      <div class="hud" id="hud">
+        <div class="hud-state state-idle" id="hud-state">REFLEXCORE</div>
+        <div class="hud-sub" id="hud-sub">reaction timer</div>
+        <div class="hud-time" id="hud-time">000ms</div>
+        <div class="hud-label" id="hud-label">reaction time</div>
+        <div class="hud-action" id="hud-action">click to start</div>
+      </div>
+    </div>
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+
+      <!-- Stats -->
+      <div>
+        <div class="section-label">Session Stats</div>
+        <div class="stats-grid">
+          <div class="stat-card highlight">
+            <div class="stat-val" id="stat-best">—</div>
+            <div class="stat-lbl">Best</div>
+          </div>
+          <div class="stat-card highlight-b">
+            <div class="stat-val" id="stat-avg">—</div>
+            <div class="stat-lbl">Average</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-val" id="stat-count">0</div>
+            <div class="stat-lbl">Attempts</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-val" id="stat-last">—</div>
+            <div class="stat-lbl">Last</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- History -->
+      <div>
+        <div class="section-label">History</div>
+        <div class="history-list" id="history-list">
+          <div style="font-size:0.75rem;color:var(--text-muted);padding:0.5rem 0;">
+            No attempts yet
+          </div>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div>
+        <div class="section-label">Controls</div>
+        <div class="controls">
+          <button class="btn btn-primary" id="btn-start">Start Game</button>
+          <button class="btn btn-secondary" id="btn-reset" disabled>Reset Session</button>
+        </div>
+      </div>
+
+      <!-- Instructions -->
+      <div class="instructions">
+        <b>How to play:</b><br>
+        Press <b>Start Game</b>, then wait for the shape to turn
+        <b style="color:var(--ready)">green</b> and pulse.<br><br>
+        Click anywhere on the 3D viewport (or press <b>Space</b>)
+        as fast as possible.<br><br>
+        Clicking too early triggers a <b style="color:var(--error)">false start</b>
+        and the attempt is discarded.
+      </div>
+
+    </aside>
+  </main>
+
+  <footer>
+    <span>Portfolio Demo · Three.js + Vanilla JS</span>
+    <span id="fps-counter">— fps</span>
+  </footer>
+</div>
+
+<!-- Three.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ═══════════════════════════════════════════════════
+   ReflexCore — Reaction Timer Game
+   ═══════════════════════════════════════════════════ */
+
+/* ── Game State ── */
+const State = Object.freeze({
+  IDLE:    'idle',
+  WAITING: 'waiting',
+  GO:      'go',
+  RESULT:  'result',
+  FALSE:   'false'
+});
+
+let gameState = State.IDLE;
+let waitTimer  = null;
+let goTime     = null;
+let attempts   = [];
+let frameCount = 0;
+let lastFpsTime = performance.now();
+
+/* ── DOM Refs ── */
+const zone      = document.getElementById('canvas-zone');
+const hudState  = document.getElementById('hud-state');
+const hudSub    = document.getElementById('hud-sub');
+const hudTime   = document.getElementById('hud-time');
+const hudLabel  = document.getElementById('hud-label');
+const hudAction = document.getElementById('hud-action');
+const btnStart  = document.getElementById('btn-start');
+const btnReset  = document.getElementById('btn-reset');
+const statBest  = document.getElementById('stat-best');
+const statAvg   = document.getElementById('stat-avg');
+const statCount = document.getElementById('stat-count');
+const statLast  = document.getElementById('stat-last');
+const histList  = document.getElementById('history-list');
+const fpsCtr    = document.getElementById('fps-counter');
+
+/* ═══════════════════════════════════════════════════
+   THREE.JS SCENE
+   ═══════════════════════════════════════════════════ */
+const canvas = document.getElementById('three-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+camera.position.set(0, 0, 6);
+
+/* Lights */
+const ambient = new THREE.AmbientLight(0x1e293b, 2.5);
+scene.add(ambient);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.8);
+dirLight.position.set(5, 8, 5);
+dirLight.castShadow = true;
+scene.add(dirLight);
+
+const pointA = new THREE.PointLight(0x10B981, 0, 8);
+pointA.position.set(-3, 2, 3);
+scene.add(pointA);
+
+const pointB = new THREE.PointLight(0x3B82F6, 0, 8);
+pointB.position.set(3, -2, 2);
+scene.add(pointB);
+
+const pointRed = new THREE.PointLight(0xEF4444, 0, 8);
+pointRed.position.set(0, 0, 4);
+scene.add(pointRed);
+
+/* Main icosahedron — the stimulus object */
+const icoGeo = new THREE.IcosahedronGeometry(1.3, 1);
+const icoMat = new THREE.MeshPhongMaterial({
+  color: 0x334155,
+  emissive: 0x0f172a,
+  shininess: 80,
+  wireframe: false
+});
+const ico = new THREE.Mesh(icoGeo, icoMat);
+ico.castShadow = true;
+scene.add(ico);
+
+/* Wireframe overlay */
+const wireMat = new THREE.MeshBasicMaterial({
+  color: 0x475569,
+  wireframe: true,
+  transparent: true,
+  opacity: 0.25
+});
+const wire = new THREE.Mesh(icoGeo.clone(), wireMat);
+wire.scale.setScalar(1.005);
+scene.add(wire);
+
+/* Outer glow sphere */
+const glowGeo = new THREE.SphereGeometry(1.65, 32, 32);
+const glowMat = new THREE.MeshBasicMaterial({
+  color: 0x10B981,
+  transparent: true,
+  opacity: 0,
+  side: THREE.BackSide
+});
+const glowSphere = new THREE.Mesh(glowGeo, glowMat);
+scene.add(glowSphere);
+
+/* Ring / orbit ring */
+const ringGeo = new THREE.TorusGeometry(2.2, 0.012, 8, 80);
+const ringMat = new THREE.MeshBasicMaterial({
+  color: 0x334155,
+  transparent: true,
+  opacity: 0.5
+});
+const ring = new THREE.Mesh(ringGeo, ringMat);
+ring.rotation.x = Math.PI / 3;
+scene.add(ring);
+
+const ring2 = new THREE.Mesh(
+  new THREE.TorusGeometry(1.8, 0.008, 8, 80),
+  new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.4 })
+);
+ring2.rotation.x = -Math.PI / 5;
+ring2.rotation.z = Math.PI / 6;
+scene.add(ring2);
+
+/* Particle system */
+const PARTICLE_COUNT = 280;
+const pPositions = new Float32Array(PARTICLE_COUNT * 3);
+const pSizes     = new Float32Array(PARTICLE_COUNT);
+const pOpacities = new Float32Array(PARTICLE_COUNT);
+const pSpeeds    = [];
+const pRadii     = [];
+const pAngles    = [];
+const pTilts     = [];
+
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  const r   = 2.4 + Math.random() * 2.2;
+  const phi = Math.acos(2 * Math.random() - 1);
+  const tht = Math.random() * Math.PI * 2;
+  pPositions[i*3]   = r * Math.sin(phi) * Math.cos(tht);
+  pPositions[i*3+1] = r * Math.sin(phi) * Math.sin(tht);
+  pPositions[i*3+2] = r * Math.cos(phi);
+  pSizes[i]    = 1.5 + Math.random() * 2.5;
+  pOpacities[i]= 0.2 + Math.random() * 0.6;
+  pSpeeds[i]   = 0.003 + Math.random() * 0.006;
+  pRadii[i]    = r;
+  pAngles[i]   = tht;
+  pTilts[i]    = phi;
+}
+
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions.slice(), 3));
+pGeo.setAttribute('size',     new THREE.BufferAttribute(pSizes.slice(),     1));
+
+const pMat = new THREE.PointsMaterial({
+  color: 0x475569,
+  size: 0.04,
+  transparent: true,
+  opacity: 0.5,
+  sizeAttenuation: true
+});
+const particles = new THREE.Points(pGeo, pMat);
+scene.add(particles);
+
+/* Small satellite cubes */
+const satGeos = [
+  new THREE.BoxGeometry(0.18, 0.18, 0.18),
+  new THREE.OctahedronGeometry(0.12),
+  new THREE.TetrahedronGeometry(0.13)
+];
+const sats = [];
+for (let i = 0; i < 6; i++) {
+  const g  = satGeos[i % satGeos.length];
+  const m  = new THREE.MeshPhongMaterial({ color: 0x334155, shininess: 40 });
+  const s  = new THREE.Mesh(g, m);
+  const angle = (i / 6) * Math.PI * 2;
+  const r     = 2.4 + Math.random() * 0.4;
+  s.userData = { angle, r, speed: 0.004 + Math.random()*0.003, yOff: (Math.random()-0.5)*0.8 };
+  scene.add(s);
+  sats.push(s);
+}
+
+/* ── Animation targets for lerping ── */
+const anim = {
+  icoColor:    new THREE.Color(0x334155),
+  icoEmissive: new THREE.Color(0x0f172a),
+  wireColor:   new THREE.Color(0x475569),
+  wireOpacity: 0.25,
+  glowOpacity: 0,
+  glowColor:   new THREE.Color(0x10B981),
+  pColor:      new THREE.Color(0x475569),
+  pOpacity:    0.5,
+  ringOpacity: 0.5,
+  pointAI:     0,
+  pointBI:     0,
+  pointRI:     0,
+  rotSpeed:    0.003,
+  scale:       1.0,
+};
+
+const targets = {
+  icoColor:    new THREE.Color(0x334155),
+  icoEmissive: new THREE.Color(0x0f172a),
+  wireColor:   new THREE.Color(0x475569),
+  wireOpacity: 0.25,
+  glowOpacity: 0,
+  glowColor:   new THREE.Color(0x10B981),
+  pColor:      new THREE.Color(0x475569),
+  pOpacity:    0.5,
+  ringOpacity: 0.5,
+  pointAI:     0,
+  pointBI:     0,
+  pointRI:     0,
+  rotSpeed:    0.003,
+  scale:       1.0,
+};
+
+/* State → visual target mapping */
+const stateVisuals = {
+  [State.IDLE]: {
+    icoColor:    0x334155,
+    icoEmissive: 0x0d1a2a,
+    wireColor:   0x475569,
+    wireOpacity: 0.25,
+    glowOpacity: 0,
+    glowColor:   0x10B981,
+    pColor:      0x475569,
+    pOpacity:    0.5,
+    ringOpacity: 0.5,
+    pointAI:     0,
+    pointBI:     0,
+    pointRI:     0,
+    rotSpeed:    0.003,
+    scale:       1.0,
+  },
+  [State.WAITING]: {
+    icoColor:    0x78400a,
+    icoEmissive: 0x3d2005,
+    wireColor:   0xf59e0b,
+    wireOpacity: 0.45,
+    glowOpacity: 0.06,
+    glowColor:   0xf59e0b,
+    pColor:      0xf59e0b,
+    pOpacity:    0.7,
+    ringOpacity: 0.7,
+    pointAI:     0,
+    pointBI:     0,
+    pointRI:     0,
+    rotSpeed:    0.006,
+    scale:       1.0,
+  },
+  [State.GO]: {
+    icoColor:    0x065f46,
+    icoEmissive: 0x064e3b,
+    wireColor:   0x10B981,
+    wireOpacity: 0.7,
+    glowOpacity: 0.22,
+    glowColor:   0x10B981,
+    pColor:      0x10B981,
+    pOpacity:    1.0,
+    ringOpacity: 1.0,
+    pointAI:     3.5,
+    pointBI:     0,
+    pointRI:     0,
+    rotSpeed:    0.018,
+    scale:       1.08,
+  },
+  [State.RESULT]: {
+    icoColor:    0x1e3a5f,
+    icoEmissive: 0x172554,
+    wireColor:   0x3B82F6,
+    wireOpacity: 0.55,
+    glowOpacity: 0.12,
+    glowColor:   0x3B82F6,
+    pColor:      0x3B82F6,
+    pOpacity:    0.8,
+    ringOpacity: 0.8,
+    pointAI:     0,
+    pointBI:     2.0,
+    pointRI:     0,
+    rotSpeed:    0.005,
+    scale:       1.0,
+  },
+  [State.FALSE]: {
+    icoColor:    0x7f1d1d,
+    icoEmissive: 0x450a0a,
+    wireColor:   0xEF4444,
+    wireOpacity: 0.65,
+    glowOpacity: 0.18,
+    glowColor:   0xEF4444,
+    pColor:      0xEF4444,
+    pOpacity:    0.9,
+    ringOpacity: 0.9,
+    pointAI:     0,
+    pointBI:     0,
+    pointRI:     3.0,
+    rotSpeed:    0.015,
+    scale:       0.9,
+  }
+};
+
+function setVisualTarget(state) {
+  const v = stateVisuals[state];
+  targets.icoColor.set(v.icoColor);
+  targets.icoEmissive.set(v.icoEmissive);
+  targets.wireColor.set(v.wireColor);
+  targets.wireOpacity  = v.wireOpacity;
+  targets.glowOpacity  = v.glowOpacity;
+  targets.glowColor.set(v.glowColor);
+  targets.pColor.set(v.pColor);
+  targets.pOpacity     = v.pOpacity;
+  targets.ringOpacity  = v.ringOpacity;
+  targets.pointAI      = v.pointAI;
+  targets.pointBI      = v.pointBI;
+  targets.pointRI      = v.pointRI;
+  targets.rotSpeed     = v.rotSpeed;
+  targets.scale        = v.scale;
+}
+
+/* ── Resize handling ── */
+function resizeRenderer() {
+  const w = zone.clientWidth;
+  const h = zone.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+resizeRenderer();
+const ro = new ResizeObserver(resizeRenderer);
+ro.observe(zone);
+
+/* ── Animation loop ── */
+let pulsePhase = 0;
+let time       = 0;
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+const L = 0.06; // lerp factor per frame
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  time += 0.01;
+  pulsePhase += 0.04;
+
+  /* Lerp animation values */
+  anim.icoColor.lerp(targets.icoColor, L);
+  anim.icoEmissive.lerp(targets.icoEmissive, L);
+  anim.wireColor.lerp(targets.wireColor, L);
+  anim.wireOpacity = lerp(anim.wireOpacity, targets.wireOpacity, L);
+  anim.glowOpacity = lerp(anim.glowOpacity, targets.glowOpacity, L);
+  anim.glowColor.lerp(targets.glowColor, L);
+  anim.pOpacity    = lerp(anim.pOpacity, targets.pOpacity, L);
+  anim.ringOpacity = lerp(anim.ringOpacity, targets.ringOpacity, L);
+  anim.pointAI     = lerp(anim.pointAI, targets.pointAI, L);
+  anim.pointBI     = lerp(anim.pointBI, targets.pointBI, L);
+  anim.pointRI     = lerp(anim.pointRI, targets.pointRI, L);
+  anim.rotSpeed    = lerp(anim.rotSpeed, targets.rotSpeed, L*0.5);
+  anim.scale       = lerp(anim.scale, targets.scale, L);
+
+  /* Apply to materials */
+  icoMat.color.copy(anim.icoColor);
+  icoMat.emissive.copy(anim.icoEmissive);
+  wireMat.color.copy(anim.wireColor);
+  wireMat.opacity = anim.wireOpacity;
+
+  const pulse = gameState === State.GO
+    ? 1 + Math.sin(pulsePhase * 2) * 0.05
+    : 1.0;
+
+  glowMat.opacity = anim.glowOpacity * (0.7 + 0.3 * Math.sin(pulsePhase));
+  glowMat.color.copy(anim.glowColor);
+  glowSphere.scale.setScalar(anim.scale * pulse * (1 + anim.glowOpacity * 0.04));
+
+  pMat.color.copy(anim.pColor);
+  pMat.opacity = anim.pOpacity * (0.6 + 0.4 * Math.sin(time * 0.8));
+
+  ringMat.opacity  = anim.ringOpacity * 0.5;
+  ring2.material.opacity = anim.ringOpacity * 0.35;
+
+  pointA.intensity = anim.pointAI;
+  pointB.intensity = anim.pointBI;
+  pointRed.intensity = anim.pointRI;
+
+  /* Rotate main shape */
+  ico.rotation.x  += anim.rotSpeed * 0.7;
+  ico.rotation.y  += anim.rotSpeed;
+  ico.rotation.z  += anim.rotSpeed * 0.3;
+  wire.rotation.copy(ico.rotation);
+  ico.scale.setScalar(anim.scale * pulse);
+  wire.scale.setScalar(anim.scale * pulse * 1.005);
+
+  /* Ring orbit */
+  ring.rotation.z  += 0.002;
+  ring2.rotation.y += 0.0015;
+
+  /* Particle drift */
+  const pos = pGeo.attributes.position;
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    pAngles[i] += pSpeeds[i];
+    pos.array[i*3]   = pRadii[i] * Math.sin(pTilts[i]) * Math.cos(pAngles[i]);
+    pos.array[i*3+1] = pRadii[i] * Math.sin(pTilts[i]) * Math.sin(pAngles[i]) + Math.sin(time + i) * 0.04;
+    pos.array[i*3+2] = pRadii[i] * Math.cos(pTilts[i]);
+  }
+  pos.needsUpdate = true;
+
+  /* Satellite cubes */
+  sats.forEach(s => {
+    s.userData.angle += s.userData.speed;
+    const a = s.userData.angle;
+    const r = s.userData.r;
+    s.position.set(
+      r * Math.cos(a),
+      s.userData.yOff + Math.sin(time * 0.5 + a) * 0.15,
+      r * Math.sin(a)
+    );
+    s.rotation.x += 0.02;
+    s.rotation.y += 0.015;
+  });
+
+  /* Camera gentle sway */
+  camera.position.x = Math.sin(time * 0.18) * 0.25;
+  camera.position.y = Math.cos(time * 0.12) * 0.12;
+  camera.lookAt(0, 0, 0);
+
+  renderer.render(scene, camera);
+
+  /* FPS */
+  frameCount++;
+  const now = performance.now();
+  if (now - lastFpsTime >= 1000) {
+    fpsCtr.textContent = frameCount + ' fps';
+    frameCount = 0;
+    lastFpsTime = now;
+  }
+}
+animate();
+
+/* ═══════════════════════════════════════════════════
+   GAME LOGIC
+   ═══════════════════════════════════════════════════ */
+
+function setHUD(state, sub, action) {
+  const classes = {
+    [State.IDLE]:    'state-idle',
+    [State.WAITING]: 'state-waiting',
+    [State.GO]:      'state-go',
+    [State.RESULT]:  'state-result',
+    [State.FALSE]:   'state-false',
+  };
+  hudState.className = 'hud-state ' + (classes[state] || 'state-idle');
+  const labels = {
+    [State.IDLE]:    'REFLEXCORE',
+    [State.WAITING]: 'HOLD…',
+    [State.GO]:      'NOW!',
+    [State.RESULT]:  'RESULT',
+    [State.FALSE]:   'FALSE START',
+  };
+  hudState.textContent = labels[state] || 'REFLEXCORE';
+  hudSub.textContent = sub || '';
+  hudAction.textContent = action || '';
+}
+
+function showTime(ms) {
+  hudTime.textContent = ms + 'ms';
+  hudLabel.textContent = classifyTime(ms);
+  hudTime.classList.add('visible');
+  hudLabel.classList.add('visible');
+}
+
+function hideTime() {
+  hudTime.classList.remove('visible');
+  hudLabel.classList.remove('visible');
+}
+
+function classifyTime(ms) {
+  if (ms < 180) return '⚡ Elite';
+  if (ms < 220) return '★ Excellent';
+  if (ms < 280) return '▲ Good';
+  if (ms < 350) return '— Average';
+  return '▼ Slow';
+}
+
+function badgeClass(ms) {
+  if (ms < 220) return 'badge-good';
+  if (ms < 320) return 'badge-ok';
+  return 'badge-slow';
+}
+
+function updateStats() {
+  if (attempts.length === 0) {
+    statBest.textContent  = '—';
+    statAvg.textContent   = '—';
+    statCount.textContent = '0';
+    statLast.textContent  = '—';
+    return;
+  }
+  const best = Math.min(...attempts);
+  const avg  = Math.round(attempts.reduce((a, b) => a + b, 0) / attempts.length);
+  const last = attempts[attempts.length - 1];
+  statBest.textContent  = best + 'ms';
+  statAvg.textContent   = avg + 'ms';
+  statCount.textContent = attempts.length;
+  statLast.textContent  = last + 'ms';
+}
+
+function addHistoryItem(ms) {
+  const first = histList.querySelector('div[style]');
+  if (first) first.remove();
+
+  const item = document.createElement('div');
+  item.className = 'history-item';
+  const n = attempts.length;
+  const cls = badgeClass(ms);
+  const label = classifyTime(ms).replace(/[★⚡▲—▼]\s*/, '');
+  item.innerHTML = `
+    <span class="history-num">#${n}</span>
+    <span class="history-val">${ms}ms</span>
+    <span class="history-badge ${cls}">${label}</span>
+  `;
+  histList.insertBefore(item, histList.firstChild);
+
+  // Keep max 12 items
+  const items = histList.querySelectorAll('.history-item');
+  if (items.length > 12) items[items.length - 1].remove();
+}
+
+/* Transition to a new game state */
+function transitionTo(state, sub, action) {
+  gameState = state;
+  setVisualTarget(state);
+  setHUD(state, sub, action);
+}
+
+/* ── Game flow ── */
+function startGame() {
+  if (gameState === State.WAITING || gameState === State.GO) return;
+
+  hideTime();
+  transitionTo(State.WAITING,
+    'waiting for signal…',
+    'do not click yet!'
+  );
+
+  btnStart.disabled = true;
+  btnReset.disabled = false;
+
+  const delay = 1000 + Math.random() * 4000; // 1–5 s
+  waitTimer = setTimeout(() => {
+    if (gameState !== State.WAITING) return;
+    goTime = performance.now();
+    transitionTo(State.GO, 'click now!', 'click or press space!');
+  }, delay);
+}
+
+function handleReaction() {
+  if (gameState === State.WAITING) {
+    // False start
+    clearTimeout(waitTimer);
+    waitTimer = null;
+    transitionTo(State.FALSE,
+      'too early!',
+      'click to try again'
+    );
+    hideTime();
+    btnStart.disabled = false;
+    return;
+  }
+
+  if (gameState === State.GO) {
+    const reactionTime = Math.round(performance.now() - goTime);
+    attempts.push(reactionTime);
+    transitionTo(State.RESULT,
+      classifyTime(reactionTime),
+      'click to try again'
+    );
+    showTime(reactionTime);
+    updateStats();
+    addHistoryItem(reactionTime);
+    btnStart.disabled = false;
+    return;
+  }
+
+  if (gameState === State.IDLE || gameState === State.RESULT || gameState === State.FALSE) {
+    startGame();
+  }
+}
+
+function resetSession() {
+  clearTimeout(waitTimer);
+  waitTimer = null;
+  goTime    = null;
+  attempts  = [];
+
+  hideTime();
+  transitionTo(State.IDLE, 'reaction timer', 'click to start');
+
+  btnStart.disabled  = false;
+  btnReset.disabled  = true;
+
+  statBest.textContent  = '—';
+  statAvg.textContent   = '—';
+  statCount.textContent = '0';
+  statLast.textContent  = '—';
+  histList.innerHTML = `<div style="font-size:0.75rem;color:var(--text-muted);padding:0.5rem 0;">No attempts yet</div>`;
+}
+
+/* ── Event listeners ── */
+zone.addEventListener('click', (e) => {
+  e.preventDefault();
+  handleReaction();
+});
+
+zone.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.key === ' ') {
+    e.preventDefault();
+    handleReaction();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && document.activeElement !== btnStart) {
+    e.preventDefault();
+    handleReaction();
+  }
+});
+
+btnStart.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!btnStart.disabled) startGame();
+});
+
+btnReset.addEventListener('click', (e) => {
+  e.stopPropagation();
+  resetSession();
+});
+
+/* Init visual state */
+setVisualTarget(State.IDLE);
+setHUD(State.IDLE, 'reaction timer', 'click to start');
+</script>
+</body>
+</html>
